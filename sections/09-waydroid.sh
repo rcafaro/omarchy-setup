@@ -5,18 +5,70 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/_lib.sh"
 
 section "9 — Waydroid"
 
-try omarchy pkg aur add waydroid binder_linux-dkms
+try omarchy pkg aur add waydroid
 
-# Load kernel module + persist across reboots
-sudo modprobe binder_linux devices="binder,hwbinder,vndbinder"
-echo "binder_linux" | sudo tee /etc/modules-load.d/waydroid.conf >/dev/null
-echo 'options binder_linux devices="binder,hwbinder,vndbinder"' \
-    | sudo tee /etc/modprobe.d/waydroid.conf >/dev/null
+# ── Binder nodes (kernel-aware) ───────────────────────────────────────────
+# Kernel 7.x+ ships native rust binder (CONFIG_ANDROID_BINDER_IPC_RUST=y): no static
+# /dev/binder, and binder_linux-dkms MUST NOT be installed (freezes kernel, omarchy#16625).
+if [ -e /dev/binderfs ] \
+   || zcat /proc/config.gz 2>/dev/null | grep -q "CONFIG_ANDROID_BINDER_IPC_RUST=y" \
+   || [ -d /sys/module/rust_binder ]; then
+    echo "   native rust binder — provisioning nodes via binderfs oneshot"
+    cat > /tmp/waydroid-binder-setup.sh << 'BINDER_SETUP'
+#!/bin/sh
+# waydroid-binder-setup.sh — provision plain-named binder nodes for Waydroid.
+mount -t binder binder /dev/binderfs 2>/dev/null
+python3 - <<'PY'
+import fcntl, struct, sys
+BINDER_CTL_ADD = (3 << 30) | (264 << 16) | (98 << 8) | 1   # _IOWR('b', 1, 264)
+with open("/dev/binderfs/binder-control", "rb") as fd:
+    for name in (b"binder", b"vndbinder", b"hwbinder"):
+        try:
+            fcntl.ioctl(fd.fileno(), BINDER_CTL_ADD, struct.pack("256sII", name, 0, 0))
+        except OSError as e:
+            if e.errno != 17:  # EEXIST is fine
+                print(f"warn: {name!r}: {e}", file=sys.stderr)
+PY
+for n in binder vndbinder hwbinder; do
+    chmod 666 "/dev/binderfs/$n" 2>/dev/null
+    ln -sf "/dev/binderfs/$n" "/dev/$n"
+done
+BINDER_SETUP
+    sudo install -m 0755 /tmp/waydroid-binder-setup.sh /usr/local/bin/waydroid-binder-setup.sh
+    rm -f /tmp/waydroid-binder-setup.sh
+
+    cat > /tmp/waydroid-binder.service << 'BINDER_UNIT'
+[Unit]
+Description=Provision binder nodes for Waydroid (native rust binder)
+DefaultDependencies=no
+After=local-fs.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/waydroid-binder-setup.sh
+
+[Install]
+WantedBy=multi-user.target
+BINDER_UNIT
+    sudo install -m 0644 /tmp/waydroid-binder.service /etc/systemd/system/waydroid-binder.service
+    rm -f /tmp/waydroid-binder.service
+
+    sudo systemctl daemon-reload
+    sudo systemctl enable --now waydroid-binder.service
+else
+    echo "   legacy kernel — using binder_linux-dkms"
+    try omarchy pkg aur add binder_linux-dkms
+    sudo modprobe binder_linux devices="binder,hwbinder,vndbinder"
+    echo "binder_linux" | sudo tee /etc/modules-load.d/waydroid.conf >/dev/null
+    echo 'options binder_linux devices="binder,hwbinder,vndbinder"' \
+        | sudo tee /etc/modprobe.d/waydroid.conf >/dev/null
+fi
 
 sudo systemctl restart waydroid-container
 sudo waydroid init -s GAPPS
 
-# Multi-window mode
+# Multi-window mode (run as the desktop user — root cannot Hello on the user session bus)
 waydroid session start
 waydroid prop set persist.waydroid.multi_windows true
 
