@@ -18,9 +18,6 @@ try omarchy plugin add https://github.com/xak47d/omarchy-todoist.git --enable
 # Activity Monitor
 try omarchy plugin add https://github.com/stappmus/omarchy-activity-monitor.git --enable
 
-# Better Workspaces (replace default)
-#try omarchy plugin add https://github.com/LukasTrust/betterWorkspaces.git --enable
-
 # este tem suporte melhor a multimonitor
 try omarchy plugin add https://github.com/tjcelaya/omarchy-workspace-icons.git --enable
 omarchy plugin disable omarchy.workspaces
@@ -36,7 +33,7 @@ try omarchy plugin add https://github.com/BibekBhusal0/omarchy-better-lock.git -
 try omarchy plugin add https://github.com/foamrider/foamy-notification-center.git --enable
 
 #LLM Monitor
-#try omarchy plugin add https://github.com/uBruckhaus/omarchy-llm-usage.git --enable
+try omarchy plugin add https://github.com/uBruckhaus/omarchy-llm-usage.git --enable
 
 # OmaMigrate (with custom binding)
 try omarchy plugin add https://github.com/luneth90/omamigrate.git --enable
